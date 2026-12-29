@@ -1,0 +1,7 @@
+map-config.json
+inventory.json
+*.local.json
+.env
+.DS_Store
+backups/
+*.bak*

@@ -1,0 +1,715 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Server Realm Map</title>
+<!--
+  Standalone procedural fantasy map for visualizing a server or project inventory.
+  Data: defaults to /api/inventory and falls back to ./sample-inventory.json when hosted statically.
+  Pass ?data=<url> to load a custom inventory JSON file. Everything is drawn procedurally from fixed
+  seeds: topics are kingdoms, projects are settlements, labs are camps. A project keeps its place as
+  long as its topic and path stay the same.
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IM+Fell+English:ital@0;1&family=IM+Fell+English+SC&family=Uncial+Antiqua&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --ink: #3b2a1a; --ink2: #5b4630; --paper: #f3e8cc; --paper2: #e7d7b0; --muted: #7a654b; --red: #8a1f0f; --gold: #c08a22;
+    --serif: "IM Fell English", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+    --sc: "IM Fell English SC", "IM Fell English", "Palatino Linotype", Georgia, serif;
+    --sea: #e9dcbc; --inkline: #2b2118; --redink: #8e2a1b; --uncial: "Uncial Antiqua", var(--sc);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--sea); color: var(--ink); font: 15px/1.45 var(--serif); }
+  a { color: var(--red); } button, input { font: inherit; color: inherit; }
+  [hidden] { display: none !important; }
+
+  #stage { position: fixed; inset: 0; cursor: grab; touch-action: none; overflow: hidden; background: var(--sea); }
+  #stage.drag { cursor: grabbing; }
+  #world { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
+  #terrain { position: absolute; left: 0; top: 0; width: 2400px; height: 1600px; display: block; }
+  #map { position: absolute; left: 0; top: 0; overflow: visible; }
+  #vignette { position: fixed; inset: 0; pointer-events: none; box-shadow: inset 0 0 140px rgba(90, 60, 20, .38); }
+  #msg { position: fixed; inset: 0; display: grid; place-items: center; font: italic 22px var(--serif); color: var(--ink); pointer-events: none; }
+
+  /* map layers (map units; --k = 1/zoom keeps text a constant size on screen) */
+  .coast { fill: none; stroke: var(--inkline); stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; }
+  .ripple { fill: none; stroke: var(--inkline); stroke-opacity: .42; stroke-width: .8; stroke-linecap: round; }
+  .border { fill: none; stroke: var(--redink); stroke-opacity: .7; stroke-width: 2.6; stroke-linecap: round; }
+  .river { fill: none; stroke: var(--inkline); stroke-linecap: round; stroke-linejoin: round; }
+  .lake { fill: #e9dfc3; stroke: var(--inkline); stroke-width: 1.2; }
+  .road { fill: none; stroke: var(--inkline); stroke-width: 1.5; stroke-dasharray: 1 5; stroke-linecap: round; opacity: .75; }
+  .road.main { stroke-width: 1.6; stroke-dasharray: 7 4; opacity: .7; stroke-linecap: butt; }
+  .lane { fill: none; stroke: var(--inkline); stroke-width: 1.1; stroke-dasharray: 3 6; opacity: .45; }
+  .peak .f { fill: #efe4c8; stroke: none; } .peak .o { fill: none; stroke: var(--inkline); stroke-width: 1.25; stroke-linejoin: round; stroke-linecap: round; }
+  .peak .h { fill: none; stroke: var(--inkline); stroke-width: .8; stroke-linecap: round; opacity: .85; }
+  .bridge .deck { fill: #efe4c8; stroke: none; } .bridge .rail { fill: none; stroke: var(--inkline); stroke-width: 1.1; stroke-linecap: round; }
+  .hill { fill: none; stroke: var(--inkline); stroke-width: 1; stroke-linecap: round; opacity: .8; }
+  .frame { fill: none; stroke: var(--inkline); }
+  .kname { font-family: var(--uncial); fill: var(--redink); fill-opacity: .9; letter-spacing: .22em; text-anchor: middle;
+           paint-order: stroke; stroke: #efe4c8; stroke-opacity: .85; stroke-width: 5; stroke-linejoin: round; pointer-events: none; }
+  .ksub { font-family: var(--serif); font-style: italic; fill: var(--inkline); fill-opacity: .72; text-anchor: middle;
+          paint-order: stroke; stroke: #efe4c8; stroke-opacity: .85; stroke-width: 3; pointer-events: none; }
+  .sea-name { font-family: var(--serif); font-style: italic; fill: var(--inkline); fill-opacity: .6; letter-spacing: .45em; text-anchor: middle; pointer-events: none; }
+
+  .st { cursor: pointer; }
+  .st .hit { fill: transparent; }
+  .st .icon use { fill: #efe4c8; }
+  .st.lit .icon use { fill: var(--redink); }
+  .st.dark .icon { opacity: .5; }
+  .st:hover .icon, .st.sel .icon { filter: drop-shadow(0 0 2px #fff8e2) drop-shadow(0 0 1px #8e2a1b); }
+  .smoke { fill: none; stroke: var(--inkline); stroke-opacity: .55; stroke-width: 1.3; stroke-linecap: round; pointer-events: none; }
+  .lbl { font-family: var(--serif); font-style: italic; font-size: calc(13.5px * var(--k)); fill: var(--inkline); text-anchor: middle; dominant-baseline: hanging;
+         paint-order: stroke; stroke: #efe4c8; stroke-width: calc(3.4px * var(--k)); stroke-linejoin: round; cursor: pointer; }
+  .lbl.cap { font-family: var(--sc); font-style: normal; font-size: calc(15px * var(--k)); }
+  .lbl.camp { font-style: italic; font-size: calc(11.5px * var(--k)); fill: #4a3a28; }
+  .lbl:hover, .lbl.sel { fill: var(--red); }
+  .dim { opacity: .18; }
+  #world:not(.camps) .camp { display: none; }
+
+  /* overlays */
+  .card { background: #f2e8cf; border: 1.5px solid #2b2118; box-shadow: 0 0 0 3px #f2e8cf, 0 0 0 4px #2b2118, 0 6px 18px rgba(40, 25, 5, .28); border-radius: 1px; }
+  #cartouche { position: fixed; left: 16px; top: 16px; padding: 12px 16px 12px; max-width: min(360px, calc(100vw - 32px)); }
+  #cartouche h1 { margin: 0; font: 400 27px/1.1 var(--uncial); letter-spacing: .06em; color: var(--redink); }
+  #cartouche .sub { font-style: italic; color: var(--ink2); font-size: 14px; margin-top: 2px; }
+  #cartouche .row { display: flex; gap: 8px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
+  #q { flex: 1 1 160px; min-width: 0; padding: 5px 8px; background: #fbf5e4; border: 1px solid #9b7f55; border-radius: 2px; }
+  .tog { display: inline-flex; gap: 5px; align-items: center; font-size: 14px; cursor: pointer; user-select: none; }
+  .btn { padding: 4px 9px; background: #fbf5e4; border: 1px solid #9b7f55; border-radius: 2px; cursor: pointer; text-decoration: none; color: var(--ink); font-size: 14px; }
+  .btn:hover { background: #fff; }
+
+  #legend { position: fixed; left: 16px; bottom: 16px; padding: 10px 14px; font-size: 14px; max-width: min(300px, calc(100vw - 32px)); }
+  #legend summary { cursor: pointer; font-family: var(--sc); letter-spacing: .06em; }
+  #legend .items { display: grid; grid-template-columns: 34px 1fr; gap: 3px 8px; align-items: center; margin-top: 8px; }
+  #legend svg { width: 34px; height: 28px; overflow: visible; }
+  #legend .hint { margin-top: 8px; font-style: italic; color: var(--muted); font-size: 13px; }
+
+  #compass { position: fixed; right: 22px; bottom: 22px; width: 92px; height: 92px; pointer-events: none; opacity: .85; }
+
+  #panel { position: fixed; right: 16px; top: 16px; bottom: 16px; width: min(380px, calc(100vw - 32px)); padding: 16px 18px 18px; overflow: auto; }
+  #panel .x { position: sticky; top: 0; float: right; border: 0; background: none; font-size: 24px; line-height: 1; cursor: pointer; color: var(--ink2); }
+  #panel .tier { font-family: var(--sc); color: var(--muted); letter-spacing: .05em; font-size: 14px; }
+  #panel h2 { margin: 2px 0 0; font: 400 25px/1.15 var(--serif); }
+  #panel .realm { font-style: italic; color: var(--ink2); margin-bottom: 8px; }
+  #panel h3 { font: 400 15px var(--sc); letter-spacing: .08em; color: var(--muted); margin: 14px 0 4px; border-bottom: 1px solid #cbb48a; }
+  #panel p { margin: 4px 0; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+  .chip { border: 1px solid #b59a6c; border-radius: 12px; padding: 1px 9px; font-size: 13px; background: #fbf5e4; }
+  .links { list-style: none; padding: 0; margin: 4px 0; }
+  .links li { margin: 3px 0; display: flex; gap: 7px; align-items: baseline; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; flex: none; display: inline-block; transform: translateY(-1px); }
+  .dot.up { background: #c98b14; box-shadow: 0 0 5px #f1b434; } .dot.down { background: #8d857a; } .dot.other { background: #b59a6c; }
+  #panel ul.sess { margin: 4px 0; padding-left: 18px; color: var(--ink2); font-size: 14px; }
+  #panel .path { color: var(--muted); font-size: 12px; word-break: break-all; margin-top: 12px; font-family: ui-monospace, Consolas, monospace; }
+
+  @media (max-width: 700px) {
+    #panel { top: auto; left: 16px; right: 16px; width: auto; max-height: 55vh; }
+    #compass { display: none; }
+    #legend:not([open]) { bottom: 16px; }
+    #cartouche h1 { font-size: 21px; }
+  }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="world">
+    <canvas id="terrain"></canvas>
+    <svg id="map" width="2400" height="1600" viewBox="0 0 2400 1600" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <g id="i-city" stroke="#2b2118" stroke-width="1.2" stroke-linejoin="round">
+          <rect x="-15" y="-12" width="30" height="12" fill="#efe4c8"/>
+          <path d="M-15 -12v-3h3v3h3v-3h3v3h3v-3h3v3h3v-3h3v3h3v-3h3v3" fill="none"/>
+          <rect x="-21" y="-21" width="8" height="21" fill="#efe4c8"/><path d="M-22 -21 L-17 -31 L-12 -21Z"/>
+          <rect x="13" y="-21" width="8" height="21" fill="#efe4c8"/><path d="M12 -21 L17 -31 L22 -21Z"/>
+          <rect x="-6" y="-25" width="12" height="13" fill="#efe4c8"/><path d="M-7.5 -25 L0 -38 L7.5 -25Z"/>
+          <path d="M-3 0v-6a3 3 0 0 1 6 0v6" fill="#2b2118"/><path d="M-18 -16v3M16 -16v3M-1 -21h2" fill="none"/>
+        </g>
+        <g id="i-town" stroke="#2b2118" stroke-width="1.15" stroke-linejoin="round">
+          <rect x="-15" y="-9" width="11" height="9" fill="#efe4c8"/><path d="M-16.5 -9 L-9.5 -16 L-2.5 -9Z"/>
+          <rect x="0" y="-15" width="8" height="15" fill="#efe4c8"/><path d="M-1 -15 L4 -29 L9 -15Z"/><path d="M4 -29v-4M2.5 -31.5h3" fill="none"/>
+          <rect x="10" y="-7" width="8" height="7" fill="#efe4c8"/><path d="M9 -7 L14 -12.5 L19 -7Z"/>
+        </g>
+        <g id="i-village" stroke="#2b2118" stroke-width="1.1" stroke-linejoin="round">
+          <rect x="-11" y="-7" width="9" height="7" fill="#efe4c8"/><path d="M-12.5 -7 L-6.5 -13 L-0.5 -7Z"/>
+          <rect x="2" y="-6" width="8" height="6" fill="#efe4c8"/><path d="M1 -6 L6 -11 L11 -6Z"/>
+        </g>
+        <g id="i-hamlet" stroke="#2b2118" stroke-width="1.1" stroke-linejoin="round">
+          <rect x="-5" y="-6" width="10" height="6" fill="#efe4c8"/><path d="M-7 -6 L0 -12 L7 -6Z"/>
+        </g>
+        <g id="i-camp" stroke="#2b2118" stroke-width="1" stroke-linejoin="round">
+          <path d="M-8 0 L0 -11 L8 0Z" fill="#efe4c8"/><path d="M0 -11 V0 M0 -11 L-2 -14 M0 -11 L2 -14" fill="none"/>
+        </g>
+        <g id="t0"><path d="M0 0V-3.5" stroke="#2b2118" stroke-width=".9"/><path d="M-3.4 -5.6a3.4 3.4 0 0 1 2.2-3.8a3 3 0 0 1 4.6 1.2a2.6 2.6 0 0 1-.6 4.6h-5.6a2.2 2.2 0 0 1-.6-2Z" fill="#efe4c8" stroke="#2b2118" stroke-width=".9" stroke-linejoin="round"/></g>
+        <g id="t1"><path d="M0 0V-3" stroke="#2b2118" stroke-width=".9"/><circle cy="-6.4" r="3.4" fill="#efe4c8" stroke="#2b2118" stroke-width=".9"/></g>
+        <g id="t2"><path d="M0 0V-2.5" stroke="#2b2118" stroke-width=".9"/><path d="M-3.6 -2.5 L0 -11 L3.6 -2.5Z" fill="#efe4c8" stroke="#2b2118" stroke-width=".9" stroke-linejoin="round"/></g>
+      </defs>
+      <g id="L-frame"></g><g id="L-ripple"></g><g id="L-border"></g><g id="L-coast"></g><g id="L-rivers"></g><g id="L-text0"></g>
+      <g id="L-roads"></g><g id="L-bridges"></g><g id="L-glyphs"></g><g id="L-sett"></g><g id="L-ktext"></g><g id="L-labels"></g>
+    </svg>
+  </div>
+</div>
+<div id="vignette"></div>
+<div id="msg">Surveying the realm…</div>
+
+<div id="cartouche" class="card">
+  <h1>The Server Realm</h1>
+  <div class="sub" id="sub">&nbsp;</div>
+  <div class="row">
+    <input id="q" type="search" placeholder="Find a holding…" autocomplete="off" aria-label="Find a project">
+    <a class="btn" id="dash-link" href="/" title="Back to the dashboard">Dashboard</a>
+  </div>
+  <div class="row">
+    <label class="tog"><input type="checkbox" id="camps"> Camps (labs)</label>
+    <button class="btn" id="home" title="Fit the whole map">Whole realm</button>
+  </div>
+</div>
+
+<details id="legend" class="card">
+  <summary>Key</summary>
+  <div class="items">
+    <svg viewBox="-24 -40 48 44"><g class="st"><g class="icon"><use href="#i-city"/></g></g></svg><span>City: 15+ sessions</span>
+    <svg viewBox="-24 -32 48 36"><g class="st"><g class="icon"><use href="#i-town"/></g></g></svg><span>Town: 5–14</span>
+    <svg viewBox="-24 -20 48 24"><g class="st"><g class="icon"><use href="#i-village"/></g></g></svg><span>Village: 1–4</span>
+    <svg viewBox="-24 -16 48 20"><g class="st"><g class="icon"><use href="#i-hamlet"/></g></g></svg><span>Hamlet: none logged</span>
+    <svg viewBox="-24 -20 48 24"><g class="st lit"><g class="icon"><use href="#i-village"/></g></g></svg><span>Red roofs: a service is running</span>
+    <svg viewBox="-24 -32 48 36"><g class="st dark"><g class="icon"><use href="#i-village"/></g></g><path class="smoke" d="M-6 -13c-4 -4 3 -7 -1 -12M4 -12c-3 -3 2 -5 0 -9"/></svg><span>Faded with smoke: every service is down</span>
+    <svg viewBox="-24 -32 48 36"><g class="st"><g class="icon"><use href="#i-village"/></g></g><path d="M8 -11V-27" stroke="#2b2118" stroke-width="1.1"/><path d="M8 -27 L19 -23.5 L8 -20Z" fill="#8e2a1b" stroke="#2b2118" stroke-width=".9"/></svg><span>Pennant: worked on in the last 3 days</span>
+    <svg viewBox="-24 -16 48 20"><g class="st"><g class="icon"><use href="#i-camp"/></g></g></svg><span>Camp: lab folder (no repo)</span>
+  </div>
+  <div class="hint">Kingdoms are session topics. Drag to pan, scroll or pinch to zoom, click a settlement for its links.</div>
+</details>
+
+<svg id="compass" viewBox="-50 -50 100 100" aria-hidden="true">
+  <circle r="30" fill="none" stroke="#3b2a1a" stroke-width="1"/><circle r="26" fill="none" stroke="#3b2a1a" stroke-width=".6"/>
+  <g stroke="#3b2a1a" stroke-width=".9" stroke-linejoin="round">
+    <path d="M0 -44 L7 -7 L0 0Z" fill="#8e2a1b"/><path d="M0 -44 L-7 -7 L0 0Z" fill="#f2e8cf"/>
+    <path d="M0 44 L-7 7 L0 0Z" fill="#3b2a1a"/><path d="M0 44 L7 7 L0 0Z" fill="#f3e8cc"/>
+    <path d="M44 0 L7 7 L0 0Z" fill="#3b2a1a"/><path d="M44 0 L7 -7 L0 0Z" fill="#f3e8cc"/>
+    <path d="M-44 0 L-7 -7 L0 0Z" fill="#3b2a1a"/><path d="M-44 0 L-7 7 L0 0Z" fill="#f3e8cc"/>
+  </g>
+  <text y="-46" text-anchor="middle" font-family="IM Fell English SC, Georgia, serif" font-size="12" fill="#3b2a1a">N</text>
+</svg>
+
+<aside id="panel" class="card" hidden></aside>
+
+<script>
+(async function () {
+  'use strict';
+  const W = 2400, H = 1600, C = 4, GW = W / C + 1, GH = H / C + 1;
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const NS = 'http://www.w3.org/2000/svg';
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+  // ---------- deterministic randomness ----------
+  function hash(s) { let h = 2166136261 >>> 0; for (const ch of String(s)) { h ^= ch.codePointAt(0); h = Math.imul(h, 16777619) >>> 0; } return h; }
+  function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  function makeNoise(seed) {
+    const r = rng(seed), p = new Uint16Array(512), v = new Float32Array(256);
+    for (let i = 0; i < 256; i++) { p[i] = i; v[i] = r() * 2 - 1; }
+    for (let i = 255; i > 0; i--) { const j = Math.floor(r() * (i + 1)); const t = p[i]; p[i] = p[j]; p[j] = t; }
+    for (let i = 0; i < 256; i++) p[i + 256] = p[i];
+    return (x, y) => {
+      const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi, X = xi & 255, Y = yi & 255;
+      const a = v[p[p[X] + Y]], b = v[p[p[X + 1] + Y]], c = v[p[p[X] + Y + 1]], d = v[p[p[X + 1] + Y + 1]];
+      const u = xf * xf * (3 - 2 * xf), w = yf * yf * (3 - 2 * yf);
+      return a + (b - a) * u + (c - a) * w + (a - b - c + d) * u * w;
+    };
+  }
+  function fbm(n, x, y, oct) { let s = 0, a = .5, f = 1, norm = 0; for (let i = 0; i < oct; i++) { s += a * n(x * f + i * 17.3, y * f - i * 9.1); norm += a; a *= .5; f *= 2.03; } return s / norm; }
+  const N1 = makeNoise(1913), N2 = makeNoise(2207), N3 = makeNoise(3301), N4 = makeNoise(4409), N5 = makeNoise(5501);
+
+  // ---------- data ----------
+  const dataParam = new URLSearchParams(location.search).get('data');
+  let data, isDemo = false;
+  try {
+    if (dataParam) {
+      const res = await fetch(dataParam, { cache: 'no-store' });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      data = await res.json();
+    } else {
+      let res = null;
+      try {
+        res = await fetch('/api/inventory', { cache: 'no-store' });
+      } catch (_) {
+        res = null;
+      }
+      if (res && res.ok) {
+        data = await res.json();
+      } else if (!res || res.status === 404) {
+        const demoRes = await fetch('./sample-inventory.json', { cache: 'no-store' });
+        if (!demoRes.ok) throw new Error('Demo dataset HTTP ' + demoRes.status);
+        data = await demoRes.json();
+        isDemo = true;
+      } else {
+        throw new Error('HTTP ' + res.status);
+      }
+    }
+    if (data.error) throw new Error(data.error);
+  } catch (e) { $('msg').textContent = 'The surveyors could not reach the inventory (' + e.message + ').'; return; }
+  if (isDemo) $('dash-link').hidden = true;
+  const NOW = (isDemo && data.built && !Number.isNaN(Date.parse(data.built))) ? Date.parse(data.built) : Date.now();
+
+  const DEFAULT_REALMS = {
+    'Home Server & Infrastructure': 'Ironhold',
+    'Home Server & IT': 'Ironhold',
+    'Personal Apps & Hobbies': 'The Tinkers’ Shire',
+    'Home & Family': 'Hearthmere',
+    'Home Automation': 'Hearthmere',
+    'AI Tools & Agents': 'The Automaton Coast',
+    'Personal Finance': 'Coinholt',
+    'Data & Analytics': 'The Humming Fens',
+    'Web & Design': 'Guildmark',
+    'Learning & Research': 'Scholars’ Reach',
+    'Games & Simulations': 'Mistwood',
+    'Community & Writing': 'Steeplemoor',
+    'Other': 'The Unclaimed Wilds',
+  };
+  const REALMS = { ...DEFAULT_REALMS, ...(data.realms || {}) };
+  function realmName(t) {
+    if (t in REALMS) return REALMS[t];
+    const h = hash(t), A = ['Amber', 'Thorn', 'Mist', 'Raven', 'Silver', 'Bramble', 'Ember', 'Frost'], B = ['march', 'vale', 'holt', 'moor', 'reach', 'fell', 'wold', 'mere'];
+    return 'The ' + A[h % 8] + B[(h >>> 3) % 8];
+  }
+  const PALETTE = ['#d8b878', '#a7bd84', '#cf9f8c', '#c7b0d2', '#b9c27a', '#e0a96d', '#9fc4a4', '#d6a3b0', '#c9c08f', '#a99bc4', '#cfb59a', '#b5c9a0', '#dcb2a0', '#bfb08a', '#a8b8c6'];
+
+  const labName = (s) => String(s || '').replace(/^["'+]+|["'+]+$/g, '').trim();
+  const people = [];
+  for (const p of data.projects || []) people.push({ ...p, lab: false });
+  const seenLab = new Set();
+  for (const l of data.labs || []) {
+    const name = labName(l.name);
+    if (name.length < 3 || /^(src|bin|base)$/i.test(name) || /[+"]/.test(name)) continue;
+    const key = name.toLowerCase() + '|' + (l.topic || '');
+    if (seenLab.has(key)) continue; seenLab.add(key);
+    people.push({ ...l, name, lab: true });
+  }
+
+  const byTopic = new Map();
+  const topicGroups = Array.isArray(data.topic_groups)
+    ? data.topic_groups.map((g) => ({ re: new RegExp(g.match, 'i'), into: g.into }))
+    : [];
+  const region = (t) => {
+    if (!t || t === 'Other') return 'Other';
+    for (const g of topicGroups) if (g.re.test(t)) return g.into;
+    return t;
+  };
+  for (const p of people) { const t = region(p.topic); if (!byTopic.has(t)) byTopic.set(t, []); byTopic.get(t).push(p); }
+  const K = [...byTopic.keys()].sort().map((t, i) => {
+    const members = byTopic.get(t), nProj = members.filter((m) => !m.lab).length;
+    const n = Math.max(1, nProj + .3 * (members.length - nProj));
+    return { i, topic: t, name: realmName(t), sub: t === 'Other' ? 'Other · no topic yet' : t, color: PALETTE[i % PALETTE.length], members, n, R: 115 + 58 * Math.sqrt(n) };
+  });
+
+  // ---------- kingdom seats ----------
+  const cx = W / 2, cy = H / 2, rx = W * .36, ry = H * .33;
+  for (const k of K) { const r = rng(hash('seat:' + k.topic)); const a = r() * Math.PI * 2, d = Math.sqrt(r()) * .8; k.x = cx + rx * d * Math.cos(a); k.y = cy + ry * d * Math.sin(a); }
+  for (let it = 0; it < 400; it++) {
+    for (let a = 0; a < K.length; a++) for (let b = a + 1; b < K.length; b++) {
+      const A = K[a], B = K[b]; let dx = B.x - A.x, dy = B.y - A.y, d = Math.hypot(dx, dy) || 1; const min = (A.R + B.R) * .82;
+      if (d < min) { const push = (min - d) / 2 * .4; dx /= d; dy /= d; A.x -= dx * push; A.y -= dy * push; B.x += dx * push; B.y += dy * push; }
+    }
+    for (const k of K) { const q = ((k.x - cx) / rx) ** 2 + ((k.y - cy) / ry) ** 2; if (q > 1) { const s = 1 / Math.sqrt(q); k.x = cx + (k.x - cx) * s; k.y = cy + (k.y - cy) * s; } }
+  }
+
+  // ---------- terrain grid ----------
+  const NG = GW * GH, E = new Float32Array(NG), OWN = new Int16Array(NG), WD = K.map(() => new Float32Array(NG)), B1 = new Float32Array(NG), B2 = new Float32Array(NG);
+  for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) {
+    const x = i * C, y = j * C, idx = j * GW + i;
+    const wx = x + 150 * fbm(N4, x / 380, y / 380, 3), wy = y + 150 * fbm(N4, x / 380 + 9.1, y / 380 + 3.7, 3);
+    let e = .8 * fbm(N1, x / 300, y / 300, 5), best = 1e9, second = 1e9, bk = -1;
+    for (const k of K) {
+      const dx = wx - k.x, dy = wy - k.y, d2 = dx * dx + dy * dy;
+      e += .62 * Math.exp(-d2 / (2 * k.R * k.R));
+      const wd = Math.sqrt(d2) / k.R; WD[k.i][idx] = wd;
+      if (wd < best) { second = best; best = wd; bk = k.i; } else if (wd < second) second = wd;
+    }
+    const q = Math.hypot((x - cx) / (W / 2), (y - cy) / (H / 2)), bx = Math.max(Math.abs(x - cx) / (W / 2), Math.abs(y - cy) / (H / 2));
+    e -= Math.max(0, q - .68) * 2.4 + Math.max(0, bx - .86) * 6 + .26;
+    E[idx] = e; OWN[idx] = e > 0 ? bk : -1; B1[idx] = best; B2[idx] = second;
+  }
+  const gi = (x, y) => clamp(Math.round(y / C), 0, GH - 1) * GW + clamp(Math.round(x / C), 0, GW - 1);
+
+  // sea distance (chamfer)
+  const D = new Float32Array(NG);
+  for (let n = 0; n < NG; n++) D[n] = E[n] > 0 ? 0 : 1e6;
+  const S2 = Math.SQRT2;
+  for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) { const n = j * GW + i; let v = D[n];
+    if (i > 0) v = Math.min(v, D[n - 1] + 1); if (j > 0) { v = Math.min(v, D[n - GW] + 1); if (i > 0) v = Math.min(v, D[n - GW - 1] + S2); if (i < GW - 1) v = Math.min(v, D[n - GW + 1] + S2); } D[n] = v; }
+  for (let j = GH - 1; j >= 0; j--) for (let i = GW - 1; i >= 0; i--) { const n = j * GW + i; let v = D[n];
+    if (i < GW - 1) v = Math.min(v, D[n + 1] + 1); if (j < GH - 1) { v = Math.min(v, D[n + GW] + 1); if (i < GW - 1) v = Math.min(v, D[n + GW + 1] + S2); if (i > 0) v = Math.min(v, D[n + GW - 1] + S2); } D[n] = v; }
+
+  // ---------- raster: parchment ----------
+  const cv = $('terrain'); cv.width = GW; cv.height = GH;
+  const ctx = cv.getContext('2d'), img = ctx.createImageData(GW, GH), px = img.data;
+  for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) {
+    const n = j * GW + i, land = E[n] > 0;
+    const stain = fbm(N5, i / 55, j / 55, 3) * 11 + fbm(N4, i / 9, j / 9, 2) * 4, grain = ((hash(n) & 15) - 7.5) * .45;
+    const edge = Math.min(i, j, GW - 1 - i, GH - 1 - j), burn = edge < 40 ? (40 - edge) * .9 : 0;
+    const base = land ? [240, 228, 198] : [234, 222, 190];
+    const v = stain + grain - burn;
+    const o = n * 4; px[o] = base[0] + v; px[o + 1] = base[1] + v * .95; px[o + 2] = base[2] + v * .8; px[o + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+
+  // ---------- contours (marching squares), inked by hand ----------
+  const wob = (x, y, a) => [x + a * N5(x / 16 + 3.1, y / 16), y + a * N5(x / 16 + 41.7, y / 16 + 13.3)];
+  function iso(F, t, keep) { // -> [[x1,y1,x2,y2,i,j], ...]
+    const out = [];
+    for (let j = 0; j < GH - 1; j++) for (let i = 0; i < GW - 1; i++) {
+      const n = j * GW + i, a = F[n], b = F[n + 1], c = F[n + GW + 1], d = F[n + GW];
+      const code = (a > t ? 8 : 0) | (b > t ? 4 : 0) | (c > t ? 2 : 0) | (d > t ? 1 : 0);
+      if (code === 0 || code === 15 || (keep && !keep(n))) continue;
+      const x = i * C, y = j * C;
+      const T = () => [x + C * (t - a) / (b - a), y], R = () => [x + C, y + C * (t - b) / (c - b)], Bo = () => [x + C * (t - d) / (c - d), y + C], L = () => [x, y + C * (t - a) / (d - a)];
+      const seg = (p, q) => out.push([p[0], p[1], q[0], q[1], i, j]);
+      switch (code) {
+        case 1: case 14: seg(L(), Bo()); break; case 2: case 13: seg(Bo(), R()); break; case 3: case 12: seg(L(), R()); break;
+        case 4: case 11: seg(T(), R()); break; case 6: case 9: seg(T(), Bo()); break; case 7: case 8: seg(L(), T()); break;
+        case 5: seg(L(), Bo()); seg(T(), R()); break; case 10: seg(L(), T()); seg(Bo(), R()); break;
+      }
+    }
+    return out;
+  }
+  const f1 = (v) => v.toFixed(1);
+  const inked = (segs, amp, filter) => segs.filter((g) => !filter || filter(g)).map((g) => { const p = wob(g[0], g[1], amp), q = wob(g[2], g[3], amp); return 'M' + f1(p[0]) + ' ' + f1(p[1]) + 'L' + f1(q[0]) + ' ' + f1(q[1]); }).join('');
+  const path = (layer, d, cls, extra) => { if (!d) return; const p = document.createElementNS(NS, 'path'); p.setAttribute('d', d); p.setAttribute('class', cls); if (extra) for (const k in extra) p.setAttribute(k, extra[k]); $(layer).appendChild(p); return p; };
+  const landCell = (n) => E[n] > .015 && E[n + 1] > .015 && E[n + GW] > .015 && E[n + GW + 1] > .015;
+  path('L-ripple', inked(iso(D, 2.6), 2.2, (g) => N3(g[0] / 38, g[1] / 38) > -.45), 'ripple');
+  path('L-ripple', inked(iso(D, 5.6), 2.6, (g) => N3(g[0] / 30 + 7, g[1] / 30) > -.1), 'ripple');
+  path('L-coast', inked(iso(E, 0), 2.4), 'coast');
+  for (const k of K) {
+    const Fk = new Float32Array(NG), w = WD[k.i];
+    for (let n = 0; n < NG; n++) Fk[n] = (OWN[n] === k.i || B1[n] === w[n] ? B2[n] : B1[n]) - w[n];
+    const dots = iso(Fk, 0, landCell).filter((g) => (g[4] + g[5]) % 2 === 0).map((g) => { const p = wob((g[0] + g[2]) / 2, (g[1] + g[3]) / 2, 1.5); return 'M' + f1(p[0]) + ' ' + f1(p[1]) + 'l.01 0'; }).join('');
+    path('L-border', dots, 'border');
+  }
+  path('L-frame', 'M14 14H' + (W - 14) + 'V' + (H - 14) + 'H14Z', 'frame', { 'stroke-width': 3 });
+  path('L-frame', 'M24 24H' + (W - 24) + 'V' + (H - 24) + 'H24Z', 'frame', { 'stroke-width': 1 });
+
+  // ---------- settlements ----------
+  const tierOf = (p) => p.lab ? 'camp' : p.sessions >= 15 ? 'city' : p.sessions >= 5 ? 'town' : p.sessions >= 1 ? 'village' : 'hamlet';
+  const HEIGHT = { city: 37, town: 28, village: 13, hamlet: 12, camp: 11 };
+  const valid = (x, y, k) => { const n = gi(x, y); return E[n] > .06 && OWN[n] === k.i && x > 40 && x < W - 40 && y > 40 && y < H - 40; };
+  function settleInto(s, k) { // step back toward the seat until on own land
+    if (valid(s.x, s.y, k)) return;
+    for (let t = 1; t <= 40; t++) { const f = t / 40, x = s.x + (k.x - s.x) * f, y = s.y + (k.y - s.y) * f; if (valid(x, y, k)) { s.x = x; s.y = y; return; } }
+    let bestD = 1e9; for (let n = 0; n < NG; n += 3) if (OWN[n] === k.i && E[n] > .1) { const x = (n % GW) * C, y = Math.floor(n / GW) * C, d = (x - k.x) ** 2 + (y - k.y) ** 2; if (d < bestD) { bestD = d; s.x = x; s.y = y; } }
+  }
+  const S = [];
+  for (const k of K) {
+    const ms = [...k.members].sort((a, b) => (a.lab - b.lab) || (b.sessions || 0) - (a.sessions || 0) || String(a.name).localeCompare(b.name));
+    k.seat = null;
+    ms.forEach((p, idx) => {
+      const s = { p, k, tier: tierOf(p), cap: false };
+      if (idx === 0 && !p.lab) { s.cap = true; s.x = k.x; s.y = k.y; k.seat = s; }
+      else { const r = rng(hash(p.path || p.name)); const a = r() * Math.PI * 2, d = k.R * (.3 + .58 * Math.sqrt(r())); s.x = k.x + d * Math.cos(a); s.y = k.y + d * Math.sin(a) * .85; }
+      settleInto(s, k); S.push(s);
+    });
+    if (!k.seat) { k.seat = S.find((s) => s.k === k); }
+  }
+  for (let it = 0; it < 120; it++) {
+    for (let a = 0; a < S.length; a++) for (let b = a + 1; b < S.length; b++) {
+      const A = S[a], B = S[b], min = (A.p.lab || B.p.lab) ? 40 : 72; let dx = B.x - A.x, dy = B.y - A.y, d = Math.hypot(dx, dy) || .1;
+      if (d < min) { const push = (min - d) / 2 * .5; dx /= d; dy /= d; if (!A.cap) { A.x -= dx * push; A.y -= dy * push; } if (!B.cap) { B.x += dx * push; B.y += dy * push; } }
+    }
+    for (const s of S) if (!s.cap && !valid(s.x, s.y, s.k)) { s.x += (s.k.seat.x - s.x) * .12; s.y += (s.k.seat.y - s.y) * .12; }
+  }
+  for (const s of S) settleInto(s, s.k);
+
+  // ---------- rivers: fill hollows (priority flood), then steepest descent to the sea ----------
+  const RIV = new Uint8Array(NG), EF = Float32Array.from(E);
+  { const hn = new Int32Array(NG), he = new Float32Array(NG); let hs = 0; const closed = new Uint8Array(NG);
+    const push = (n, e) => { let i = hs++; hn[i] = n; he[i] = e; while (i > 0) { const p = (i - 1) >> 1; if (he[p] <= he[i]) break; const tn = hn[p], te = he[p]; hn[p] = hn[i]; he[p] = he[i]; hn[i] = tn; he[i] = te; i = p; } };
+    const pop = () => { const top = hn[0]; hs--; if (hs) { hn[0] = hn[hs]; he[0] = he[hs]; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < hs && he[l] < he[m]) m = l; if (r < hs && he[r] < he[m]) m = r; if (m === i) break; const tn = hn[m], te = he[m]; hn[m] = hn[i]; he[m] = he[i]; hn[i] = tn; he[i] = te; i = m; } } return top; };
+    for (let n = 0; n < NG; n++) { const i = n % GW, j = (n / GW) | 0; if (E[n] <= 0 || i === 0 || j === 0 || i === GW - 1 || j === GH - 1) { closed[n] = 1; push(n, EF[n]); } }
+    while (hs) { const c = pop(), ci = c % GW, cj = (c / GW) | 0;
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { if (!di && !dj) continue; const i = ci + di, j = cj + dj; if (i < 0 || j < 0 || i >= GW || j >= GH) continue; const m = j * GW + i; if (closed[m]) continue; closed[m] = 1; EF[m] = Math.max(E[m], EF[c] + 1e-4); push(m, EF[m]); } }
+  }
+  const ridgeAt = (x, y) => 1 - Math.abs(fbm(N2, x / 250, y / 250, 4));
+  { const cand = [];
+    for (let j = 4; j < GH - 4; j += 3) for (let i = 4; i < GW - 4; i += 3) { const n = j * GW + i; if (E[n] < .22) continue; const rd = ridgeAt(i * C, j * C); if (rd > .76) cand.push({ n, sc: E[n] + rd }); }
+    cand.sort((a, b) => b.sc - a.sc);
+    const src = []; for (const c of cand) { const x = (c.n % GW) * C, y = Math.floor(c.n / GW) * C; if (src.every((o) => Math.hypot(o.x - x, o.y - y) > 115)) src.push({ n: c.n, x, y }); if (src.length >= 40) break; }
+    const NB = [-1, 1, -GW, GW, -GW - 1, -GW + 1, GW - 1, GW + 1];
+    for (const sr of src) {
+      const pts = [sr.n], seen = new Set([sr.n]); let cur = sr.n, end = 'lake';
+      for (let step = 0; step < 1600; step++) {
+        let best = -1, be = Infinity;
+        for (const o of NB) { const m = cur + o; if (m < 0 || m >= NG || seen.has(m)) continue; const ev = EF[m]; if (ev < be) { be = ev; best = m; } }
+        if (best < 0 || be >= EF[cur]) break;
+        pts.push(best); seen.add(best);
+        if (E[best] <= 0) { end = 'sea'; break; }
+        if (RIV[best]) { end = 'join'; break; }
+        cur = best;
+      }
+      if (pts.length < 22 || end === 'lake') continue;
+      { const a = pts[0], b = pts[pts.length - 1], straight = Math.hypot((a % GW) - (b % GW), Math.floor(a / GW) - Math.floor(b / GW)); if (pts.length > straight * 3) continue; }
+      for (const n of pts) RIV[n] = 1;
+      let P = pts.filter((_, i) => i % 2 === 0 || i === pts.length - 1).map((n) => [(n % GW) * C, Math.floor(n / GW) * C]);
+      for (let it = 0; it < 2; it++) { const Q = [P[0]]; for (let i = 0; i < P.length - 1; i++) { const a = P[i], b = P[i + 1]; Q.push([a[0] * .75 + b[0] * .25, a[1] * .75 + b[1] * .25], [a[0] * .25 + b[0] * .75, a[1] * .25 + b[1] * .75]); } Q.push(P[P.length - 1]); P = Q; }
+      P = P.map((p, i) => { if (i === 0 || i === P.length - 1) return p; const q = wob(p[0], p[1], 3.5); return [q[0] + 2.2 * N4(p[0] / 7, p[1] / 7), q[1] + 2.2 * N4(p[0] / 7 + 19, p[1] / 7)]; });
+      const parts = 4, per = Math.ceil(P.length / parts);
+      for (let k = 0; k < parts; k++) { const seg = P.slice(k * per, Math.min(P.length, (k + 1) * per + 1)); if (seg.length < 2) continue; path('L-rivers', 'M' + seg.map((p) => f1(p[0]) + ' ' + f1(p[1])).join('L'), 'river', { 'stroke-width': (.8 + k * .38).toFixed(2) }); }
+    }
+  }
+
+  { const DEP = new Float32Array(NG); for (let n = 0; n < NG; n++) DEP[n] = E[n] > 0 ? EF[n] - E[n] : 0;
+    const lakeSegs = iso(DEP, .035);
+    if (lakeSegs.length) path('L-rivers', inked(lakeSegs, 1.5), 'river', { 'stroke-width': 1.2 });
+    for (let n = 0; n < NG; n++) if (DEP[n] > .035) RIV[n] = 1; }
+
+  // ---------- roads: routed through passes, bridged over rivers ----------
+  const ROAD = new Uint8Array(NG);
+  const PC = 2, PW = Math.floor((GW - 1) / PC) + 1, PH = Math.floor((GH - 1) / PC) + 1, PN = PW * PH, PS = PC * C;
+  const COST = new Float32Array(PN), WET = new Uint8Array(PN);
+  for (let pj = 0; pj < PH; pj++) for (let pi = 0; pi < PW; pi++) {
+    const q = pj * PW + pi, i = pi * PC, j = pj * PC, n = j * GW + i, e = E[n];
+    let riv = 0; for (let dj = -1; dj <= 1 && !riv; dj++) for (let di = -1; di <= 1; di++) { const m = (j + dj) * GW + (i + di); if (m >= 0 && m < NG && RIV[m]) { riv = 1; break; } }
+    WET[q] = riv;
+    if (e <= .03) { COST[q] = Infinity; continue; }
+    const rd = ridgeAt(i * C, j * C), mtn = rd > .86 && e > .22 ? (rd - .86) / .14 : 0;
+    COST[q] = 1 + 16 * mtn * mtn + 2.2 * Math.max(0, e - .45) + (riv ? 1.5 : 0);
+  }
+  const pnode = (x, y) => clamp(Math.round(y / PS), 0, PH - 1) * PW + clamp(Math.round(x / PS), 0, PW - 1);
+  function astar(a, b) {
+    const g = new Float32Array(PN).fill(Infinity), came = new Int32Array(PN).fill(-1), done = new Uint8Array(PN);
+    const bx = b % PW, by = Math.floor(b / PW), hq = [], hf = [];
+    const push = (q, f) => { hq.push(q); hf.push(f); let i = hq.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (hf[p] <= hf[i]) break; [hq[p], hq[i]] = [hq[i], hq[p]]; [hf[p], hf[i]] = [hf[i], hf[p]]; i = p; } };
+    const pop = () => { const top = hq[0], lq = hq.pop(), lf = hf.pop(); if (hq.length) { hq[0] = lq; hf[0] = lf; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < hq.length && hf[l] < hf[m]) m = l; if (r < hq.length && hf[r] < hf[m]) m = r; if (m === i) break; [hq[m], hq[i]] = [hq[i], hq[m]]; [hf[m], hf[i]] = [hf[i], hf[m]]; i = m; } } return top; };
+    const cost = (q) => (q === a || q === b) ? 1 : COST[q];
+    g[a] = 0; push(a, 0);
+    while (hq.length) {
+      const q = pop(); if (q === b) break; if (done[q]) continue; done[q] = 1;
+      const qx = q % PW, qy = Math.floor(q / PW);
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        if (!dx && !dy) continue; const nx = qx + dx, ny = qy + dy; if (nx < 0 || ny < 0 || nx >= PW || ny >= PH) continue;
+        const m = ny * PW + nx, c = cost(m); if (!isFinite(c) || done[m]) continue;
+        const ng = g[q] + (dx && dy ? 1.4142 : 1) * (cost(q) + c) / 2;
+        if (ng < g[m]) { g[m] = ng; came[m] = q; push(m, ng + Math.hypot(nx - bx, ny - by)); }
+      }
+    }
+    if (!isFinite(g[b])) return null;
+    const out = []; for (let q = b; q !== -1; q = came[q]) out.push(q); return out.reverse();
+  }
+  const curve = (a, b, seed) => { const r = rng(seed), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2, dx = b.x - a.x, dy = b.y - a.y, o = (r() - .5) * .35;
+    return `M${a.x.toFixed(1)} ${a.y.toFixed(1)}Q${(mx - dy * o).toFixed(1)} ${(my + dx * o).toFixed(1)} ${b.x.toFixed(1)} ${b.y.toFixed(1)}`; };
+  const bridges = [];
+  function road(a, b, cls) {
+    const nodes = astar(pnode(a.x, a.y), pnode(b.x, b.y));
+    if (!nodes || nodes.length < 2) { path('L-roads', curve(a, b, hash(a.p.name + b.p.name)), 'lane'); return; }
+    // bridge at the middle of each run of river nodes the road passes through
+    for (let i = 0; i < nodes.length; i++) {
+      if (!WET[nodes[i]] || (i > 0 && WET[nodes[i - 1]])) continue;
+      let j = i; while (j + 1 < nodes.length && WET[nodes[j + 1]]) j++;
+      const mid = nodes[Math.floor((i + j) / 2)], before = nodes[Math.max(0, i - 1)], after = nodes[Math.min(nodes.length - 1, j + 1)];
+      const x = (mid % PW) * PS, y = Math.floor(mid / PW) * PS, ang = Math.atan2(Math.floor(after / PW) - Math.floor(before / PW), (after % PW) - (before % PW)) * 180 / Math.PI;
+      if (i > 0 && j < nodes.length - 1 && bridges.every((o) => Math.hypot(o.x - x, o.y - y) > 18)) bridges.push({ x, y, ang });
+    }
+    let P = nodes.map((q) => [(q % PW) * PS, Math.floor(q / PW) * PS]); P[0] = [a.x, a.y]; P[P.length - 1] = [b.x, b.y];
+    for (let it = 0; it < 3; it++) { const Q = [P[0]]; for (let i = 0; i < P.length - 1; i++) { const u = P[i], v = P[i + 1]; Q.push([u[0] * .75 + v[0] * .25, u[1] * .75 + v[1] * .25], [u[0] * .25 + v[0] * .75, u[1] * .25 + v[1] * .75]); } Q.push(P[P.length - 1]); P = Q; }
+    P = P.map((p, i) => i === 0 || i === P.length - 1 ? p : wob(p[0], p[1], 1.3));
+    for (const [x, y] of P) { const i0 = Math.round(x / C), j0 = Math.round(y / C); for (let dj = -2; dj <= 2; dj++) for (let di = -2; di <= 2; di++) { const n = (j0 + dj) * GW + (i0 + di); if (n >= 0 && n < NG) ROAD[n] = 1; } }
+    path('L-roads', 'M' + P.map((p) => f1(p[0]) + ' ' + f1(p[1])).join('L'), cls);
+  }
+  function mst(nodes) { const edges = [], inT = new Set([0]); while (inT.size < nodes.length) { let best = null; for (const i of inT) for (let j = 0; j < nodes.length; j++) if (!inT.has(j)) { const d = Math.hypot(nodes[i].x - nodes[j].x, nodes[i].y - nodes[j].y); if (!best || d < best[2]) best = [i, j, d]; } edges.push(best); inT.add(best[1]); } return edges; }
+  for (const k of K) { const ns = S.filter((st) => st.k === k && !st.p.lab); if (ns.length < 2) continue; for (const [i, j] of mst(ns)) road(ns[i], ns[j], 'road'); }
+  const seats = K.map((k) => k.seat).filter(Boolean);
+  if (seats.length > 1) for (const [i, j] of mst(seats)) road(seats[i], seats[j], 'road main');
+  $('L-bridges').innerHTML = bridges.map((b) => `<g class="bridge" transform="translate(${f1(b.x)} ${f1(b.y)}) rotate(${b.ang.toFixed(0)}) scale(1.25)"><rect class="deck" x="-7" y="-3.6" width="14" height="7.2"/><path class="rail" d="M-7 -3.6H7M-7 3.6H7M-7 -3.6l-2.2-2.4M7 -3.6l2.2-2.4M-7 3.6l-2.2 2.4M7 3.6l2.2 2.4"/></g>`).join('');
+
+  // ---------- kingdom names ----------
+  const rects = [];
+  for (const k of K) {
+    let cnt = 0, sx = 0, sy = 0; for (let n = 0; n < NG; n++) if (OWN[n] === k.i) { cnt++; sx += (n % GW) * C; sy += Math.floor(n / GW) * C; }
+    if (!cnt) continue;
+    const gx = sx / cnt, gy = sy / cnt, diam = Math.sqrt(cnt * C * C);
+    const fs = clamp(diam * .065, 19, 40), words = k.name.toUpperCase();
+    const lines = words.length > 15 && words.includes(' ') ? (() => { const w = words.split(' '); const h = Math.ceil(w.length / 2); return [w.slice(0, h).join(' '), w.slice(h).join(' ')]; })() : [words];
+    const tw = Math.max(...lines.map((l) => l.length)) * fs * 1.0, th = fs * 1.15 * lines.length + fs * .75;
+    let best = null;
+    for (let n = 0; n < NG; n += 5) {
+      if (OWN[n] !== k.i || E[n] < .08) continue;
+      const x = (n % GW) * C, y = Math.floor(n / GW) * C;
+      let near = 160; for (const s of S) near = Math.min(near, Math.hypot(s.x - x, (s.y - 14) - y) - (s.p.lab ? 10 : 0));
+      const edge = [[-tw / 2, 0], [tw / 2, 0], [0, -th / 2], [0, th / 2]].reduce((m, [ox, oy]) => m + (OWN[gi(x + ox, y + oy)] === k.i ? 0 : 1), 0);
+      const sc = near - .22 * Math.hypot(x - gx, y - gy) - edge * 45;
+      if (!best || sc > best.sc) best = { x, y, sc };
+    }
+    const g = document.createElementNS(NS, 'g');
+    let y0 = best.y - th / 2 + fs;
+    lines.forEach((l, li) => { const t = document.createElementNS(NS, 'text'); t.setAttribute('class', 'kname'); t.setAttribute('x', best.x); t.setAttribute('y', y0 + li * fs * 1.15); t.setAttribute('font-size', fs); t.textContent = l; g.appendChild(t); });
+    const st = document.createElementNS(NS, 'text'); st.setAttribute('class', 'ksub'); st.setAttribute('x', best.x); st.setAttribute('y', y0 + (lines.length - 1) * fs * 1.15 + fs * .85); st.setAttribute('font-size', fs * .52); st.textContent = k.sub; g.appendChild(st);
+    $('L-ktext').appendChild(g);
+    rects.push([best.x - tw / 2 - 10, best.y - th / 2 - 8, best.x + tw / 2 + 10, best.y + th / 2 + 8]);
+  }
+  // a sea name in the emptiest stretch of water
+  { let best = null; for (let n = 0; n < NG; n += 7) { const x = (n % GW) * C, y = Math.floor(n / GW) * C; if (x < 300 || x > W - 300 || y < 120 || y > H - 120) continue; if (!best || D[n] > best.d) best = { x, y, d: D[n] }; }
+    if (best && best.d > 18) { const t = document.createElementNS(NS, 'text'); t.setAttribute('class', 'sea-name'); t.setAttribute('x', best.x); t.setAttribute('y', best.y); t.setAttribute('font-size', 26); t.textContent = 'The Untracked Sea'; $('L-text0').appendChild(t); } }
+
+  // ---------- scenery: hatched peaks, hills and ink forests ----------
+  { const r = rng(77), out = [];
+    const blocked = (x, y, extra) => rects.some((b) => x > b[0] && x < b[2] && y > b[1] && y < b[3] + 12) ||
+      S.some((st) => { const dx = st.x - x, dy = st.y - y; const rr = (st.p.lab ? 24 : st.tier === 'city' ? 58 : st.tier === 'town' ? 46 : 38) + (extra || 0); return dx * dx + (dy - 8) * (dy - 8) < rr * rr; });
+    const nearRoad = (x, y, rad) => { const i = Math.round(x / C), j = Math.round(y / C); for (let dj = -rad; dj <= rad; dj++) for (let di = -rad; di <= rad; di++) { const n = (j + dj) * GW + (i + di); if (n >= 0 && n < NG && ROAD[n]) return true; } return false; };
+    const nearRiver = (x, y) => { const i = Math.round(x / C), j = Math.round(y / C); for (let dj = -2; dj <= 2; dj++) for (let di = -2; di <= 2; di++) { const n = (j + dj) * GW + (i + di); if (n >= 0 && n < NG && RIV[n]) return true; } return false; };
+    function peak(x, y, sc) {
+      const w = (9 + r() * 5) * sc, h = (13 + r() * 8) * sc, pk = (r() - .5) * 4 * sc;
+      const P = [pk, -h], Kn = [pk + (w - pk) * .45 + r() * 2 * sc, -h * .5 + (r() - .5) * 2 * sc], L = [-w, 0], R = [w * .92, 0];
+      const pt = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+      let hatch = ''; const m = 4 + Math.floor(r() * 3);
+      for (let i = 1; i <= m; i++) { const t = i / (m + 1), q = t < .5 ? pt(P, Kn, t * 2) : pt(Kn, R, (t - .5) * 2), len = (4 + r() * 3) * sc; hatch += `M${f1(q[0] - .6)} ${f1(q[1] + 1)}l${f1(-len * .35)} ${f1(Math.min(len, -q[1] - .5))}`; }
+      const body = `M${f1(L[0])} 0L${f1(P[0])} ${f1(P[1])}L${f1(Kn[0])} ${f1(Kn[1])}L${f1(R[0])} 0`;
+      return `<g class="peak" transform="translate(${f1(x)} ${f1(y)})"><path class="f" d="${body}Z"/><path class="h" d="${hatch}M${f1(P[0])} ${f1(P[1])}l${f1(sc)} ${f1(h * .45)}"/><path class="o" d="${body}"/></g>`;
+    }
+    // ranges and foothills
+    for (let y = 30, row = 0; y < H - 20; y += 15, row++) for (let x = 20 + (row % 2) * 9; x < W - 20; x += 18) {
+      const qx = x + (r() - .5) * 7, qy = y + (r() - .5) * 6, n = gi(qx, qy), e = E[n];
+      if (e < .2) continue;
+      const rd = ridgeAt(qx, qy);
+      if (rd > .925 && e > .26) { if (r() < .7 && !blocked(qx, qy) && !nearRoad(qx, qy, 3) && !nearRoad(qx, qy - 8, 2) && !nearRiver(qx, qy) && !nearRiver(qx, qy - 9)) out.push([qy, peak(qx, qy, .75 + Math.min(.85, (rd - .925) * 14 + e * .28))]); }
+      else if (rd > .86 && e > .3 && r() < .2 && !blocked(qx, qy, 4) && !nearRoad(qx, qy, 2)) out.push([qy, `<path class="hill" transform="translate(${f1(qx)} ${f1(qy)})" d="M-8 0Q0 -9 8 0M2.5 -3.5l1.6 3M5 -2.2l1 2"/>`]);
+    }
+    // forests
+    for (let y = 26, row = 0; y < H - 20; y += 8.5, row++) for (let x = 20 + (row % 2) * 5; x < W - 20; x += 10) {
+      const qx = x + (r() - .5) * 5, qy = y + (r() - .5) * 4, n = gi(qx, qy), e = E[n];
+      if (e < .08) continue;
+      const f = fbm(N3, qx / 170, qy / 170, 4);
+      if (f < .2 || r() > .9) continue;
+      if (ridgeAt(qx, qy) > .87 || nearRiver(qx, qy) || nearRoad(qx, qy, 1) || blocked(qx, qy, -6)) continue;
+      const v = e > .5 || f > .36 ? 't2' : (hash(n) & 1 ? 't0' : 't1');
+      out.push([qy, `<use href="#${v}" x="${f1(qx)}" y="${f1(qy)}"/>`]);
+    }
+    out.sort((a, b) => a[0] - b[0]); $('L-glyphs').innerHTML = out.map((o) => o[1]).join('');
+  }
+
+  // ---------- draw settlements ----------
+  const linkState = (l) => l.state === 'up' || l.state === 'login' ? 'up' : l.state === 'down' ? 'down' : 'other';
+  const daysAgo = (iso) => iso ? Math.floor((NOW - Date.parse(iso)) / 864e5) : null;
+  let nLit = 0, nDark = 0;
+  const sortedS = [...S].sort((a, b) => a.y - b.y);
+  const sett = $('L-sett'), labels = $('L-labels');
+  for (const s of sortedS) {
+    const p = s.p, links = [...(p.local || []), ...(p.public || [])], states = links.map(linkState);
+    s.lit = states.includes('up'); s.dark = !s.lit && states.includes('down');
+    if (!p.lab) { if (s.lit) nLit++; if (s.dark) nDark++; }
+    const age = daysAgo(p.last), SC = p.lab ? 1.1 : 1.3, h = HEIGHT[s.tier] * SC;
+    s.recent = !p.lab && age !== null && age <= 3;
+    const g = document.createElementNS(NS, 'g');
+    g.setAttribute('class', 'st' + (p.lab ? ' camp' : '') + (s.dark ? ' dark' : '') + (s.lit && !p.lab ? ' lit' : ''));
+    g.setAttribute('transform', `translate(${s.x.toFixed(1)} ${s.y.toFixed(1)})`);
+    let inner = '';
+    inner += `<g class="icon" transform="scale(${SC})"><use href="#i-${s.tier}"/></g>`;
+    if (s.dark) inner += `<path class="smoke" d="M-5 ${-h + 1}c-5 -5 4 -8 -1 -14M4 ${-h + 2}c-4 -4 3 -6 0 -11"/>`;
+    if (s.recent) { const fx = s.tier === 'city' ? 0 : s.tier === 'town' ? 4 : 7, top = -h - 16; inner += `<path d="M${fx} ${-h + (s.tier === 'city' ? 0 : 3)}V${top}" stroke="#2b2118" stroke-width="1.1"/><path d="M${fx} ${top} L${fx + 12} ${top + 3.5} L${fx} ${top + 7}Z" fill="#8e2a1b" stroke="#2b2118" stroke-width=".9"/>`; }
+    inner += `<rect class="hit" x="-28" y="${-h - 8}" width="56" height="${h + 14}"/><title>${esc(p.name)}</title>`;
+    g.innerHTML = inner; g.__s = s; s.g = g; sett.appendChild(g);
+    const t = document.createElementNS(NS, 'text');
+    t.setAttribute('class', 'lbl' + (s.cap ? ' cap' : '') + (p.lab ? ' camp' : ''));
+    t.setAttribute('x', s.x.toFixed(1)); t.setAttribute('y', (s.y + 5).toFixed(1)); t.textContent = p.name; t.__s = s; s.t = t; labels.appendChild(t);
+  }
+  const nProj = S.filter((s) => !s.p.lab).length;
+  const built = data.built ? new Date(data.built) : null;
+  $('sub').textContent = `${nProj} holdings in ${K.length} kingdoms · ${nLit} lit, ${nDark} dark` + (built ? ` · surveyed ${built.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` : '') + (isDemo ? ' · demo dataset' : '');
+  $('msg').hidden = true;
+
+  // ---------- view ----------
+  const stage = $('stage'), world = $('world');
+  let s = 1, tx = 0, ty = 0, minS = .2, labelTimer = 0;
+  function apply() {
+    world.style.transform = `translate(${tx}px,${ty}px) scale(${s})`;
+    world.style.setProperty('--k', (1 / s).toFixed(4));
+    clearTimeout(labelTimer); labelTimer = setTimeout(layoutLabels, 60);
+  }
+  let LB = [W, H, 0, 0]; for (let n = 0; n < NG; n++) if (E[n] > 0) { const x = (n % GW) * C, y = Math.floor(n / GW) * C; LB = [Math.min(LB[0], x), Math.min(LB[1], y), Math.max(LB[2], x), Math.max(LB[3], y)]; }
+  function fit() { const sw = innerWidth, sh = innerHeight, pad = 30, bw = LB[2] - LB[0] + 2 * pad, bh = LB[3] - LB[1] + 2 * pad; s = Math.min(sw / bw, sh / bh); minS = s * .8; tx = sw / 2 - (LB[0] + LB[2]) / 2 * s; ty = sh / 2 - (LB[1] + LB[3]) / 2 * s; apply(); }
+  function zoomAt(px_, py, f) { const ns = clamp(s * f, minS, 4); const r = ns / s; tx = px_ - (px_ - tx) * r; ty = py - (py - ty) * r; s = ns; apply(); }
+  function flyTo(x, y, ns) {
+    const s0 = s, tx0 = tx, ty0 = ty, s1 = clamp(ns, minS, 4), tx1 = innerWidth / 2 - x * s1 - (panel.hidden || innerWidth < 700 ? 0 : 190), ty1 = innerHeight / 2 - y * s1 - (innerWidth < 700 && !panel.hidden ? innerHeight * .22 : 0), t0 = performance.now();
+    (function step(now) { const u = Math.min(1, (now - t0) / 450), e = u < .5 ? 2 * u * u : 1 - (-2 * u + 2) ** 2 / 2; s = s0 + (s1 - s0) * e; tx = tx0 + (tx1 - tx0) * e; ty = ty0 + (ty1 - ty0) * e; apply(); if (u < 1) requestAnimationFrame(step); })(t0);
+  }
+  // labels: greedy, most important first, hide what would overlap at this zoom
+  const prio = [...S].sort((a, b) => (a.p.lab - b.p.lab) || (b.cap - a.cap) || ((b.p.sessions || 0) - (a.p.sessions || 0)));
+  function layoutLabels() {
+    const k = 1 / s, placed = rects.map((r) => r), camps = world.classList.contains('camps');
+    for (const st of prio) {
+      if (st.p.lab && !camps) continue;
+      const fs = (st.cap ? 14.5 : st.p.lab ? 11.5 : 13) * k, w = st.p.name.length * fs * .5 + 4 * k, h = fs * 1.15;
+      const box = [st.x - w / 2, st.y + 5, st.x + w / 2, st.y + 5 + h];
+      const forced = st.g.classList.contains('sel');
+      const ok = forced || !placed.some((b) => !(box[2] < b[0] || box[0] > b[2] || box[3] < b[1] || box[1] > b[3]));
+      st.t.style.display = ok ? '' : 'none'; if (ok) placed.push(box);
+    }
+  }
+
+  // pointer: pan, pinch, click
+  const ptrs = new Map(); let moved = 0, pinch = null;
+  stage.addEventListener('pointerdown', (e) => { ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); moved = 0; if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) }; } });
+  stage.addEventListener('pointermove', (e) => {
+    const prev = ptrs.get(e.pointerId); if (!prev) return;
+    const cur = { x: e.clientX, y: e.clientY }; ptrs.set(e.pointerId, cur);
+    if (ptrs.size === 1) { tx += cur.x - prev.x; ty += cur.y - prev.y; moved += Math.abs(cur.x - prev.x) + Math.abs(cur.y - prev.y); if (moved > 4) stage.classList.add('drag'); apply(); }
+    else if (ptrs.size === 2 && pinch) { const [a, b] = [...ptrs.values()], d = Math.hypot(a.x - b.x, a.y - b.y); moved += 10; zoomAt((a.x + b.x) / 2, (a.y + b.y) / 2, d / pinch.d); pinch.d = d; }
+  });
+  const end = (e) => {
+    if (!ptrs.has(e.pointerId)) return; ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch = null; stage.classList.remove('drag');
+    if (e.type === 'pointerup' && moved < 5 && ptrs.size === 0) {
+      const el = document.elementFromPoint(e.clientX, e.clientY), g = el && (el.closest('.st') || (el.classList && el.classList.contains('lbl') ? el : null));
+      if (g && g.__s) open(g.__s, false); else close();
+    }
+  };
+  stage.addEventListener('pointerup', end); stage.addEventListener('pointercancel', end);
+  stage.addEventListener('wheel', (e) => { e.preventDefault(); zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * (e.deltaMode ? .05 : .0015))); }, { passive: false });
+  addEventListener('resize', () => { if (!selected) fit(); });
+  $('home').onclick = () => { close(); fit(); };
+  $('camps').onchange = (e) => { world.classList.toggle('camps', e.target.checked); layoutLabels(); };
+
+  // ---------- panel ----------
+  const panel = $('panel'); let selected = null;
+  const fmtAgo = (d) => d === null ? 'no sessions logged' : d <= 0 ? 'worked on today' : d === 1 ? 'worked on yesterday' : `worked on ${d} days ago`;
+  const TIERW = { city: 'City', town: 'Town', village: 'Village', hamlet: 'Hamlet', camp: 'Camp' };
+  function linkItem(l, kind) { const st = linkState(l), label = l.label || l.url; return `<li><span class="dot ${st}" title="${esc(l.state || '')}"></span><span><a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(label)}</a> <small style="color:var(--muted)">${kind}${l.state ? ' · ' + esc(l.state) : ''}</small></span></li>`; }
+  function open(st, fly) {
+    if (selected) { selected.g.classList.remove('sel'); selected.t.classList.remove('sel'); }
+    selected = st; st.g.classList.add('sel'); st.t.classList.add('sel');
+    const p = st.p, links = p.local || [], pub = p.public || [], age = daysAgo(p.last);
+    const up = [...links, ...pub].filter((l) => linkState(l) === 'up').length, tot = links.length + pub.length;
+    let h = `<button class="x" aria-label="Close">×</button><div class="tier">${TIERW[st.tier]}${st.cap ? ' · seat' : ''} of ${esc(st.k.name)}</div><h2>${esc(p.name)}</h2><div class="realm">${esc(st.k.sub)}</div>`;
+    if (p.description) h += `<p>${esc(p.description)}</p>`;
+    h += `<div class="chips"><span class="chip">${p.sessions || 0} session${p.sessions === 1 ? '' : 's'}</span><span class="chip">${fmtAgo(age)}</span>${tot ? `<span class="chip">${up} of ${tot} link${tot === 1 ? '' : 's'} up</span>` : ''}${(p.tools || []).map((t) => `<span class="chip">${esc(t)}</span>`).join('')}</div>`;
+    if (p.latest_summary) h += `<h3>Latest chronicle</h3><p>${esc(p.latest_summary)}</p>`;
+    if (tot || p.github) { h += `<h3>Roads out</h3><ul class="links">${links.map((l) => linkItem(l, 'server')).join('')}${pub.map((l) => linkItem(l, 'public')).join('')}`;
+      if (p.github) h += `<li><span class="dot other"></span><span><a href="${esc(p.github.url)}" target="_blank" rel="noopener">GitHub: ${esc(p.github.name)}</a> <small style="color:var(--muted)">${esc(p.github.visibility || '')}${p.github.pushed ? ' · pushed ' + esc(p.github.pushed) : ''}</small></span></li>`;
+      h += `</ul>`; }
+    const titles = [...new Set(p.session_titles || [])];
+    if (titles.length) h += `<h3>Recent sessions</h3><ul class="sess">${titles.slice(0, 8).map((t) => `<li>${esc(t)}</li>`).join('')}</ul>`;
+    if (p.path) h += `<div class="path">${esc(p.path)}</div>`;
+    panel.innerHTML = h; panel.hidden = false; panel.scrollTop = 0;
+    panel.querySelector('.x').onclick = close;
+    history.replaceState(null, '', '#' + encodeURIComponent(p.path || p.name));
+    if (fly) flyTo(st.x, st.y - 10, Math.max(s, 1.3)); else layoutLabels();
+  }
+  function close() { if (selected) { selected.g.classList.remove('sel'); selected.t.classList.remove('sel'); } selected = null; panel.hidden = true; history.replaceState(null, '', location.pathname + location.search); layoutLabels(); }
+  addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+
+  // ---------- search ----------
+  const q = $('q');
+  q.addEventListener('input', () => {
+    const v = q.value.trim().toLowerCase();
+    for (const st of S) { const hit = !v || [st.p.name, st.p.description, st.p.topic, st.k.name, st.p.path].some((f) => String(f || '').toLowerCase().includes(v)); st.g.classList.toggle('dim', !hit); st.t.classList.toggle('dim', !hit); }
+  });
+  q.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return; const v = q.value.trim().toLowerCase(); if (!v) return;
+    const camps = world.classList.contains('camps');
+    const m = prio.find((st) => (camps || !st.p.lab) && String(st.p.name).toLowerCase().includes(v)) || prio.find((st) => (camps || !st.p.lab) && !st.g.classList.contains('dim'));
+    if (m) open(m, true);
+  });
+
+  fit();
+  if (location.hash.length > 1) { const id = decodeURIComponent(location.hash.slice(1)); const m = S.find((st) => (st.p.path || st.p.name) === id); if (m) { if (m.p.lab) { $('camps').checked = true; world.classList.add('camps'); } open(m, true); } }
+})();
+</script>
+</body>
+</html>

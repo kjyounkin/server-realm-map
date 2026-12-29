@@ -1,0 +1,485 @@
+{
+  "built": "2026-12-28T18:00:00Z",
+  "projects": [
+    {
+      "path": "/srv/homelab/media-vault",
+      "name": "Media Vault",
+      "description": "Self-hosted streaming library with hardware transcoding and automated subtitle sync.",
+      "topic": "Home Server & Infrastructure",
+      "sessions": 22,
+      "tools": ["claude", "codex"],
+      "first": "2026-08-14",
+      "last": "2026-12-28",
+      "latest_summary": "Tuned transcoding cache limits and added health-check alerts for stuck playback sessions.",
+      "session_titles": [
+        "Fix GPU transcode stall on 4K HEVC streams",
+        "Add nightly library metadata backup",
+        "Configure reverse proxy rate limits"
+      ],
+      "local": [
+        { "label": "Web UI", "url": "http://192.0.2.10:8096", "state": "up" }
+      ],
+      "public": [
+        { "label": "media.example.com", "url": "https://media.example.com", "state": "login" }
+      ],
+      "github": {
+        "name": "example/media-vault",
+        "url": "https://github.com/example/media-vault",
+        "visibility": "public",
+        "pushed": "2026-12-28"
+      }
+    },
+    {
+      "path": "/srv/homelab/caddy-edge",
+      "name": "Edge Proxy",
+      "description": "Reverse proxy, TLS certificate automation, and per-service access rules.",
+      "topic": "Home Server & Infrastructure",
+      "sessions": 11,
+      "tools": ["claude"],
+      "first": "2026-07-02",
+      "last": "2026-12-19",
+      "latest_summary": "Migrated static asset compression to zstd and tightened CSP headers on public routes.",
+      "session_titles": [
+        "Enable zstd compression for static routes",
+        "Audit TLS renewal timers"
+      ],
+      "local": [
+        { "label": "Metrics", "url": "http://192.0.2.10:9100/metrics", "state": "up" }
+      ],
+      "public": [],
+      "github": {
+        "name": "example/edge-proxy",
+        "url": "https://github.com/example/edge-proxy",
+        "visibility": "private",
+        "pushed": "2026-12-18"
+      }
+    },
+    {
+      "path": "/srv/homelab/backup-mirror",
+      "name": "Backup Mirror",
+      "description": "Encrypted nightly snapshots with retention pruning and restore verification.",
+      "topic": "Home Server & Infrastructure",
+      "sessions": 3,
+      "tools": ["codex"],
+      "first": "2026-09-20",
+      "last": "2026-11-12",
+      "latest_summary": "Verified cold-restore timing on a clean container volume.",
+      "session_titles": [
+        "Test automated restore drill",
+        "Trim old snapshot manifests"
+      ],
+      "local": [
+        { "label": "Status Page", "url": "http://192.0.2.10:8082", "state": "down" }
+      ],
+      "public": [],
+      "github": null
+    },
+    {
+      "path": "/srv/homelab/dns-sentinel",
+      "name": "DNS Sentinel",
+      "description": "Local split-horizon DNS resolver and blocklist sync service.",
+      "topic": "Home Server & Infrastructure",
+      "sessions": 0,
+      "tools": [],
+      "first": "2026-10-05",
+      "last": null,
+      "latest_summary": "",
+      "session_titles": [],
+      "local": [
+        { "label": "Admin", "url": "http://192.0.2.10:8053/admin", "state": "up" }
+      ],
+      "public": [],
+      "github": null
+    },
+    {
+      "path": "/srv/homelab/home-core",
+      "name": "Hearth Core",
+      "description": "Central automation hub managing lighting scenes, climate schedules, and presence sensors.",
+      "topic": "Home Automation",
+      "sessions": 19,
+      "tools": ["claude", "codex"],
+      "first": "2026-06-11",
+      "last": "2026-12-27",
+      "latest_summary": "Refactored evening dimming curves to account for seasonal cloud cover estimates.",
+      "session_titles": [
+        "Tune porch lighting sunrise offsets",
+        "Replace polling sensor with webhook trigger",
+        "Clean up orphaned automation helpers"
+      ],
+      "local": [
+        { "label": "Dashboard", "url": "http://192.0.2.10:8123", "state": "up" }
+      ],
+      "public": [
+        { "label": "home.example.com", "url": "https://home.example.com", "state": "login" }
+      ],
+      "github": {
+        "name": "example/hearth-core",
+        "url": "https://github.com/example/hearth-core",
+        "visibility": "private",
+        "pushed": "2026-12-27"
+      }
+    },
+    {
+      "path": "/srv/homelab/climate-sim",
+      "name": "Climate Model",
+      "description": "Thermal balance simulator comparing heat pump staging strategies against outdoor weather.",
+      "topic": "Home Automation",
+      "sessions": 7,
+      "tools": ["claude"],
+      "first": "2026-10-01",
+      "last": "2026-12-08",
+      "latest_summary": "Calibrated indoor drift slope using thirty days of setback observations.",
+      "session_titles": [
+        "Compare night setback recovery costs",
+        "Plot degree-day efficiency curves"
+      ],
+      "local": [
+        { "label": "Simulator", "url": "http://192.0.2.10:8740", "state": "up" }
+      ],
+      "public": [],
+      "github": {
+        "name": "example/climate-model",
+        "url": "https://github.com/example/climate-model",
+        "visibility": "public",
+        "pushed": "2026-12-07"
+      }
+    },
+    {
+      "path": "/srv/homelab/garden-valve",
+      "name": "Garden Irrigation",
+      "description": "Soil-moisture-driven watering controller with rain-delay override.",
+      "topic": "Home Automation",
+      "sessions": 2,
+      "tools": ["claude"],
+      "first": "2026-08-03",
+      "last": "2026-10-15",
+      "latest_summary": "Added winterization mode that disables scheduled solenoid pulses.",
+      "session_titles": [
+        "Add frost lockout schedule"
+      ],
+      "local": [
+        { "label": "Controller", "url": "http://192.0.2.10:8745", "state": "down" }
+      ],
+      "public": [],
+      "github": null
+    },
+    {
+      "path": "/srv/homelab/ledger-book",
+      "name": "Ledger Book",
+      "description": "Plain-text double-entry accounting workspace with automated statement imports and net-worth charts.",
+      "topic": "Personal Finance",
+      "sessions": 16,
+      "tools": ["claude", "codex"],
+      "first": "2026-05-18",
+      "last": "2026-12-26",
+      "latest_summary": "Added recurring bill reconciliation rules and simplified quarterly tax export.",
+      "session_titles": [
+        "Automate CSV categorization rules",
+        "Build annual cash-flow summary view",
+        "Reconcile checking account opening balance"
+      ],
+      "local": [
+        { "label": "Ledger UI", "url": "http://192.0.2.10:5005", "state": "up" }
+      ],
+      "public": [],
+      "github": {
+        "name": "example/ledger-book",
+        "url": "https://github.com/example/ledger-book",
+        "visibility": "private",
+        "pushed": "2026-12-26"
+      }
+    },
+    {
+      "path": "/srv/homelab/budget-plan",
+      "name": "Envelope Planner",
+      "description": "Monthly zero-based budget tracker synced with local ledger categories.",
+      "topic": "Personal Finance",
+      "sessions": 5,
+      "tools": ["codex"],
+      "first": "2026-09-04",
+      "last": "2026-12-01",
+      "latest_summary": "Fixed rollover calculation for irregular maintenance envelopes.",
+      "session_titles": [
+        "Fix annual sinking fund rollover"
+      ],
+      "local": [
+        { "label": "Budget App", "url": "http://192.0.2.10:5006", "state": "up" }
+      ],
+      "public": [],
+      "github": null
+    },
+    {
+      "path": "/srv/homelab/paper-trade",
+      "name": "Portfolio Sandbox",
+      "description": "Simulated rebalancing benchmark comparing simple index allocation rules.",
+      "topic": "Personal Finance",
+      "sessions": 2,
+      "tools": ["claude"],
+      "first": "2026-10-19",
+      "last": "2026-11-28",
+      "latest_summary": "Logged baseline transaction-cost assumptions for threshold rebalancing.",
+      "session_titles": [
+        "Add fee-drag sensitivity check"
+      ],
+      "local": [],
+      "public": [],
+      "github": {
+        "name": "example/portfolio-sandbox",
+        "url": "https://github.com/example/portfolio-sandbox",
+        "visibility": "public",
+        "pushed": "2026-11-27"
+      }
+    },
+    {
+      "path": "/srv/homelab/prompt-desk",
+      "name": "Prompt Desk",
+      "description": "Local web interface for chatting with self-hosted models and comparing prompt templates.",
+      "topic": "AI Tools & Agents",
+      "sessions": 15,
+      "tools": ["claude", "codex"],
+      "first": "2026-09-10",
+      "last": "2026-12-28",
+      "latest_summary": "Added side-by-side latency metrics and exportable markdown transcripts.",
+      "session_titles": [
+        "Add streaming token counter",
+        "Wire local model health checks",
+        "Build prompt template library"
+      ],
+      "local": [
+        { "label": "Chat UI", "url": "http://192.0.2.10:8785", "state": "up" }
+      ],
+      "public": [],
+      "github": {
+        "name": "example/prompt-desk",
+        "url": "https://github.com/example/prompt-desk",
+        "visibility": "public",
+        "pushed": "2026-12-28"
+      }
+    },
+    {
+      "path": "/srv/homelab/session-atlas",
+      "name": "Session Atlas",
+      "description": "Searchable index of coding sessions and generated project inventory feeds.",
+      "topic": "AI Tools & Agents",
+      "sessions": 9,
+      "tools": ["claude"],
+      "first": "2026-10-08",
+      "last": "2026-12-21",
+      "latest_summary": "Improved topic clustering and added hourly JSON inventory export.",
+      "session_titles": [
+        "Index tool-call file paths cleanly",
+        "Export inventory feed for map view"
+      ],
+      "local": [
+        { "label": "Inventory API", "url": "http://192.0.2.10:9000/api/inventory", "state": "up" }
+      ],
+      "public": [],
+      "github": {
+        "name": "example/session-atlas",
+        "url": "https://github.com/example/session-atlas",
+        "visibility": "public",
+        "pushed": "2026-12-21"
+      }
+    },
+    {
+      "path": "/srv/homelab/eval-runner",
+      "name": "Eval Runner",
+      "description": "Lightweight benchmark harness for regression-testing extraction prompts.",
+      "topic": "AI Tools & Agents",
+      "sessions": 0,
+      "tools": [],
+      "first": "2026-11-15",
+      "last": null,
+      "latest_summary": "",
+      "session_titles": [],
+      "local": [],
+      "public": [],
+      "github": null
+    },
+    {
+      "path": "/srv/homelab/grid-watch",
+      "name": "Grid Watch",
+      "description": "Interactive map and tariff comparison tool for regional electric utility data.",
+      "topic": "Data & Analytics",
+      "sessions": 12,
+      "tools": ["claude", "codex"],
+      "first": "2026-08-22",
+      "last": "2026-12-14",
+      "latest_summary": "Published updated seasonal demand chart and downloadable CSV snapshot.",
+      "session_titles": [
+        "Add peak-hour tariff overlay",
+        "Validate county boundary joins"
+      ],
+      "local": [
+        { "label": "Explorer", "url": "http://192.0.2.10:8810", "state": "up" }
+      ],
+      "public": [
+        { "label": "grid.example.com", "url": "https://grid.example.com", "state": "up" }
+      ],
+      "github": {
+        "name": "example/grid-watch",
+        "url": "https://github.com/example/grid-watch",
+        "visibility": "public",
+        "pushed": "2026-12-14"
+      }
+    },
+    {
+      "path": "/srv/homelab/transit-maps",
+      "name": "Route Atlas",
+      "description": "Isochrone and shortest-path explorer for regional bike trails and rail stops.",
+      "topic": "Data & Analytics",
+      "sessions": 4,
+      "tools": ["claude"],
+      "first": "2026-10-12",
+      "last": "2026-12-03",
+      "latest_summary": "Added travel-time contours for 15, 30, and 45 minute bike rides.",
+      "session_titles": [
+        "Generate bike isochrone tiles"
+      ],
+      "local": [
+        { "label": "Maps Hub", "url": "http://192.0.2.10:8888", "state": "down" }
+      ],
+      "public": [],
+      "github": null
+    },
+    {
+      "path": "/srv/homelab/chronicle-sim",
+      "name": "Chronicle Engine",
+      "description": "Procedural world-history simulator with shifting borders, trade roads, and replay timeline.",
+      "topic": "Games & Simulations",
+      "sessions": 18,
+      "tools": ["claude"],
+      "first": "2026-09-25",
+      "last": "2026-12-27",
+      "latest_summary": "Added border smoothing and an animated year-by-year decision replay scrubber.",
+      "session_titles": [
+        "Stabilize realm cohesion across mountain passes",
+        "Add animated replay timeline",
+        "Draw inked coastlines and river deltas"
+      ],
+      "local": [
+        { "label": "Play Server", "url": "http://192.0.2.10:8795", "state": "up" }
+      ],
+      "public": [
+        { "label": "chronicle.example.com", "url": "https://chronicle.example.com", "state": "up" }
+      ],
+      "github": {
+        "name": "example/chronicle-engine",
+        "url": "https://github.com/example/chronicle-engine",
+        "visibility": "public",
+        "pushed": "2026-12-27"
+      }
+    },
+    {
+      "path": "/srv/homelab/voxel-realm",
+      "name": "Voxel Outpost",
+      "description": "Weekend multiplayer sandbox server with scheduled world backups.",
+      "topic": "Games & Simulations",
+      "sessions": 3,
+      "tools": ["codex"],
+      "first": "2026-07-30",
+      "last": "2026-11-19",
+      "latest_summary": "Configured automated idle shutdown after 30 minutes with zero players.",
+      "session_titles": [
+        "Script idle world backup and stop"
+      ],
+      "local": [
+        { "label": "Server Panel", "url": "http://192.0.2.10:8798", "state": "down" }
+      ],
+      "public": [],
+      "github": null
+    }
+  ],
+  "labs": [
+    {
+      "path": "/srv/labs/disk-bench",
+      "name": "disk-bench",
+      "description": "One-off NVMe queue-depth benchmark notes and scripts.",
+      "topic": "Home Server & Infrastructure",
+      "sessions": 1,
+      "tools": ["claude"],
+      "first": "2026-11-04",
+      "last": "2026-11-04",
+      "latest_summary": "Compared random 4K throughput before and after TRIM.",
+      "session_titles": ["Benchmark NVMe cache settings"],
+      "local": [],
+      "public": [],
+      "github": null
+    },
+    {
+      "path": "/srv/labs/zigbee-scan",
+      "name": "zigbee-scan",
+      "description": "Quick channel interference survey for low-power mesh devices.",
+      "topic": "Home Automation",
+      "sessions": 1,
+      "tools": ["claude"],
+      "first": "2026-10-22",
+      "last": "2026-10-22",
+      "latest_summary": "Identified quietest channel away from neighbor Wi-Fi traffic.",
+      "session_titles": ["Plot 2.4 GHz channel overlap"],
+      "local": [],
+      "public": [],
+      "github": null
+    },
+    {
+      "path": "/srv/labs/tax-estimator",
+      "name": "tax-estimator",
+      "description": "Scratchpad notebook modeling withholding scenarios.",
+      "topic": "Personal Finance",
+      "sessions": 2,
+      "tools": ["codex"],
+      "first": "2026-11-10",
+      "last": "2026-11-14",
+      "latest_summary": "Verified marginal bracket math for year-end bonus projections.",
+      "session_titles": ["Check withholding bracket tables"],
+      "local": [],
+      "public": [],
+      "github": null
+    },
+    {
+      "path": "/srv/labs/ocr-trial",
+      "name": "ocr-trial",
+      "description": "Layout comparison of open-source OCR pipelines on scanned manuals.",
+      "topic": "AI Tools & Agents",
+      "sessions": 2,
+      "tools": ["claude"],
+      "first": "2026-12-05",
+      "last": "2026-12-09",
+      "latest_summary": "Compared table extraction accuracy on 20 sample PDF pages.",
+      "session_titles": ["Benchmark PDF table OCR"],
+      "local": [],
+      "public": [],
+      "github": null
+    },
+    {
+      "path": "/srv/labs/weather-csv",
+      "name": "weather-csv",
+      "description": "Ad-hoc cleanup script for historical daily temperature archives.",
+      "topic": "Data & Analytics",
+      "sessions": 1,
+      "tools": ["codex"],
+      "first": "2026-10-29",
+      "last": "2026-10-29",
+      "latest_summary": "Normalized missing-value flags and converted dates to ISO-8601.",
+      "session_titles": ["Clean historical weather archive"],
+      "local": [],
+      "public": [],
+      "github": null
+    },
+    {
+      "path": "/srv/labs/noise-sketch",
+      "name": "noise-sketch",
+      "description": "Canvas experiment testing domain-warped fBM terrain contours.",
+      "topic": "Games & Simulations",
+      "sessions": 1,
+      "tools": ["claude"],
+      "first": "2026-11-24",
+      "last": "2026-11-24",
+      "latest_summary": "Prototyped hand-inked marching-squares coastline wobble.",
+      "session_titles": ["Prototype inked coastline shader"],
+      "local": [],
+      "public": [],
+      "github": null
+    }
+  ]
+}
